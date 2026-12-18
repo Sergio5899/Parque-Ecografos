@@ -352,7 +352,10 @@
       headers: body ? {"Content-Type":"application/json"} : undefined,
       body: body ? JSON.stringify(body) : undefined
     }).then(function(res){
-      return res.json().then(function(data){
+      return res.text().then(function(txt){
+        var data;
+        try { data = JSON.parse(txt); }
+        catch(e){ throw new Error(res.status >= 500 ? "El servidor ha tardado demasiado o ha fallado (" + res.status + "). Prueba otra vez." : ("Error " + res.status)); }
         if(!res.ok) throw new Error(data.error || ("Error " + res.status));
         return data;
       });
