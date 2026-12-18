@@ -177,8 +177,32 @@ def _gemini(prompt, system=None, want_json=False, temperature=0.2):
             return "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
         except (KeyError, IndexError):
             raise AssistantError("Gemini no ha devuelto respuesta (puede que la pregunta se haya bloqueado).")
+    if not _model_ok.get("discovered"):
+        _model_ok["discovered"] = True
+        found = _discover_model(key)
+        if found:
+            _model_ok["name"] = found
+            return _gemini(prompt, system=system, want_json=want_json, temperature=temperature)
     raise AssistantError(f"Ningún modelo de Gemini disponible ({last.status_code if last else '?'}). "
                          "Pon GEMINI_MODEL en Render con un modelo válido.")
+
+
+def _discover_model(key):
+    """Si los nombres conocidos ya no existen, pregunta a Google qué modelos hay y elige un 'flash'."""
+    try:
+        res = requests.get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",
+                           headers={"x-goog-api-key": key}, timeout=30)
+        models = [m for m in res.json().get("models", [])
+                  if "generateContent" in m.get("supportedGenerationMethods", [])]
+    except Exception as e:
+        print("WARN: no se pudo listar modelos de Gemini:", e)
+        return None
+    names = [m["name"].split("/", 1)[-1] for m in models]
+    def rank(n):
+        return ("flash" not in n, "lite" in n, any(x in n for x in ("preview", "exp", "tts", "image", "live")), n)
+    names.sort(key=rank)
+    print("Modelos Gemini disponibles:", names[:10])
+    return names[0] if names else None
 
 
 def _history_text(history):
