@@ -270,7 +270,30 @@ def search(terms, models=None):
 
 
 # ---------------------------------------------------------------- Gemini
-def _gemini(prompt, system=None, want_json=False, temperature=0.2):
+# Los modelos nuevos "piensan" antes de responder y en el plan gratis eso puede tardar >90 s.
+# Se pide pensar poco; cada modelo acepta una forma distinta, así que se prueba y se recuerda la que vale.
+_THINKING_OPTIONS = [{"thinkingLevel": "low"}, {"thinkingBudget": 0}, None]
+_thinking_ok = {}
+
+
+def _post_gemini(model, body, key, timeout):
+    opts = [_thinking_ok[model]] if model in _thinking_ok else _THINKING_OPTIONS
+    res = None
+    for opt in opts:
+        b = json.loads(json.dumps(body))
+        if opt:
+            b["generationConfig"]["thinkingConfig"] = opt
+        res = requests.post(GEMINI_URL.format(model=model), json=b, timeout=timeout,
+                            headers={"x-goog-api-key": key, "Content-Type": "application/json"})
+        if res.status_code == 400 and "thinking" in res.text.lower():
+            continue  # este modelo no acepta esa opción: probar la siguiente
+        if res.status_code < 400:
+            _thinking_ok[model] = opt
+        return res
+    return res
+
+
+def _gemini(prompt, system=None, want_json=False, temperature=0.2, timeout=40):
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         raise AssistantError("Falta la clave de Gemini (GEMINI_API_KEY) en Render.")
@@ -286,13 +309,17 @@ def _gemini(prompt, system=None, want_json=False, temperature=0.2):
     for model in models:
         res = None
         for attempt in range(2):  # 503/500 = modelo saturado: un reintento y, si no, el siguiente modelo
-            res = requests.post(GEMINI_URL.format(model=model), json=body, timeout=90,
-                                headers={"x-goog-api-key": key, "Content-Type": "application/json"})
+            try:
+                res = _post_gemini(model, body, key, timeout)
+            except (requests.Timeout, requests.ConnectionError) as e:
+                print(f"WARN: Gemini {model} no responde a tiempo ({type(e).__name__})")
+                res = None
+                break
             if res.status_code not in (500, 503):
                 break
             print(f"WARN: Gemini {model} saturado ({res.status_code}), intento {attempt + 1}")
             time.sleep(2)
-        if res.status_code in (500, 503):
+        if res is None or res.status_code in (500, 503):
             busy = True
             continue
         if res.status_code == 404:
@@ -313,14 +340,14 @@ def _gemini(prompt, system=None, want_json=False, temperature=0.2):
         except (KeyError, IndexError):
             raise AssistantError("Gemini no ha devuelto respuesta (puede que la pregunta se haya bloqueado).")
     if busy:
-        raise AssistantError("Los servidores gratuitos de Gemini están saturados ahora mismo. "
+        raise AssistantError("Gemini (gratis) está saturado o tarda demasiado ahora mismo. "
                              "Prueba otra vez en unos minutos.")
     if not _model_ok.get("discovered"):
         _model_ok["discovered"] = True
         found = _discover_model(key)
         if found:
             _model_ok["name"] = found
-            return _gemini(prompt, system=system, want_json=want_json, temperature=temperature)
+            return _gemini(prompt, system=system, want_json=want_json, temperature=temperature, timeout=timeout)
     raise AssistantError(f"Ningún modelo de Gemini disponible ({last.status_code if last else '?'}). "
                          "Pon GEMINI_MODEL en Render con un modelo válido.")
 
@@ -365,7 +392,7 @@ def _search_terms(question, history):
         "calibration). No pongas el modelo en terminos. Términos de 1-3 palabras.\n\n"
         f"Conversación previa:\n{_history_text(history) or '(ninguna)'}\n\nPregunta: {question}")
     try:
-        data = json.loads(_gemini(prompt, want_json=True, temperature=0))
+        data = json.loads(_gemini(prompt, want_json=True, temperature=0, timeout=20))
         terms = [str(t) for t in data.get("terminos", []) if str(t).strip()]
         if not models and data.get("equipo"):
             models = _detect_models(str(data["equipo"]))

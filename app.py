@@ -99,7 +99,7 @@ def api_asistente():
         return _error("La conexión con OneDrive ha caducado. Hay que renovarla con bootstrap_auth.py.", 503)
     except Exception as e:
         print("ERROR asistente:", repr(e))
-        return _error("Error en el asistente: " + str(e), 500)
+        return _error("El asistente ha fallado (" + type(e).__name__ + "). Prueba otra vez en un momento.", 500)
 
 
 @app.route("/api/equipos", methods=["GET"])
