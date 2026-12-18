@@ -120,20 +120,141 @@ def _fts_query(terms):
     return " OR ".join(out[:40])
 
 
-def search(terms):
-    q = _fts_query(terms)
-    if not q:
-        return []
+# ---------------------------------------------------------------- palabras clave
+def _norm(t):
+    import unicodedata
+    t = unicodedata.normalize("NFD", (t or "").lower())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    # "hd 11" -> "hd11", "cx 50" -> "cx50", "logiq e9"...
+    return re.sub(r"\b([a-z]{1,4})[\s\-]+(\d{1,4})\b", r"\1\2", t)
+
+
+# Marcas/familias sin números (con números se detectan solos desde los títulos de los manuales).
+BRANDS = {"epiq", "affiniti", "clearvue", "envisor", "lumify", "sparq", "logiq", "sonosite", "aloka",
+          "prosound", "alpinion", "voluson", "vivid", "acuson", "xporte", "porte", "qlab", "sonoline"}
+ALIASES = {"epic": "epiq", "epik": "epiq", "afiniti": "affiniti", "affinity": "affiniti", "afinity": "affiniti",
+           "logic": "logiq", "clearview": "clearvue", "clear vue": "clearvue", "envizor": "envisor",
+           "sonosyte": "sonosite", "esparq": "sparq", "spark": "sparq"}
+
+# Acción en español -> cómo lo dicen los manuales (casi todos en inglés).
+ACTIONS = [
+    (("recarga", "recargar", "reinstal", "instalar", "instalacion", "cargar software", "carga de software"),
+     ["software installation", "software reload", "reinstall", "software loading", "install software"]),
+    (("actualiz", "upgrade", "update"), ["software upgrade", "software update", "upgrade"]),
+    (("software", "programa"), ["software"]),
+    (("disco", "dvd", "cd "), ["disc", "discs", "dvd", "cd", "media"]),
+    (("orden", "secuencia", "pasos", "procedimiento"), ["order", "sequence", "procedure", "steps"]),
+    (("backup", "copia de seguridad", "copia seguridad", "salvar config", "guardar config"),
+     ["backup", "back up", "presets", "system configuration", "save configuration"]),
+    (("restaur", "recuperar"), ["restore", "recovery"]),
+    (("calibr",), ["calibration", "calibrate"]),
+    (("error", "fallo", "codigo", "avería", "averia", "falla"), ["error", "error code", "fault", "failure"]),
+    (("sonda", "transductor"), ["transducer", "probe"]),
+    (("bateria",), ["battery"]),
+    (("fuente", "alimentacion"), ["power supply"]),
+    (("pantalla", "monitor"), ["monitor", "display"]),
+    (("tactil",), ["touch screen", "touchscreen"]),
+    (("seguridad electrica", "fugas", "esa612", "esa 612"), ["electrical safety", "leakage", "safety test"]),
+    (("red", "dicom", "ip "), ["network", "dicom", "ip address"]),
+    (("licencia", "opciones", "option"), ["license", "options", "option key"]),
+    (("pieza", "repuesto", "referencia", "recambio"), ["part number", "replacement parts", "fru"]),
+    (("desmont", "sustitu", "cambiar", "reemplaz", "quitar"), ["removal", "replacement", "remove", "replace"]),
+    (("arranc", "encend", "inicia", "boot"), ["boot", "startup", "power on", "start up"]),
+    (("disco duro", "hdd", "ssd"), ["hard drive", "hard disk", "hdd"]),
+    (("impresora",), ["printer"]),
+    (("mantenimiento", " pm", "preventivo"), ["preventive maintenance", "pm procedure"]),
+    (("test", "prueba", "diagnost"), ["test", "diagnostics"]),
+    (("log", "registro"), ["log files", "logs"]),
+    (("contrasena", "password", "clave"), ["password"]),
+    (("export", "usb"), ["export", "usb"]),
+    (("ventilador",), ["fan"]),
+    (("compatib",), ["compatibility", "compatibility matrix"]),
+    (("version",), ["version", "software version"]),
+]
+
+_vocab = {"etag": None, "models": set()}
+
+
+def _model_vocab():
+    """Nombres de equipos sacados de los títulos de los manuales (hd11, cx50, hdi4000, epiq...)."""
+    if _vocab["etag"] == _index["etag"] and _vocab["models"]:
+        return _vocab["models"]
     db = sqlite3.connect(INDEX_LOCAL)
     try:
-        rows = db.execute(
+        titles = [t for (t,) in db.execute("SELECT title FROM docs WHERE status = 'ok'")]
+    finally:
+        db.close()
+    models = set()
+    for t in titles:
+        for tok in re.split(r"[^a-z0-9]+", _norm(t)):
+            if tok in BRANDS or (re.search(r"\d", tok) and re.search(r"[a-z]", tok) and 2 <= len(tok) <= 8
+                                 and not re.match(r"^(fco|sr|v|rev|r)\d", tok)):
+                models.add(tok)
+            elif tok.isdigit() and len(tok) == 4 and tok.startswith(("3", "4", "5")) and tok in ("3300",):
+                models.add(tok)
+    models |= BRANDS
+    _vocab.update(etag=_index["etag"], models=models)
+    return models
+
+
+def _detect_models(text):
+    import difflib
+    t = _norm(text)
+    for wrong, right in ALIASES.items():
+        t = re.sub(r"\b" + re.escape(wrong) + r"\b", right, t)
+    vocab = _model_vocab()
+    found = []
+    for tok in re.split(r"[^a-z0-9]+", t):
+        if len(tok) < 2:
+            continue
+        if tok in vocab:
+            found.append(tok)
+        elif len(tok) >= 4 and not tok.isdigit():
+            close = difflib.get_close_matches(tok, [b for b in BRANDS if b in vocab], n=1, cutoff=0.8)
+            found.extend(close)
+    return list(dict.fromkeys(found))
+
+
+def _action_terms(text):
+    t = " " + _norm(text) + " "
+    out = []
+    for keys, terms in ACTIONS:
+        if any(k in t for k in keys):
+            out.extend(terms)
+    return out
+
+
+def _run_fts(q, limit=80):
+    db = sqlite3.connect(INDEX_LOCAL)
+    try:
+        return db.execute(
             "SELECT title, path, page, body, bm25(chunks, 6.0, 0, 0, 1.0) AS score "
-            "FROM chunks WHERE chunks MATCH ? ORDER BY score LIMIT 80", (q,)).fetchall()
+            "FROM chunks WHERE chunks MATCH ? ORDER BY score LIMIT ?", (q, limit)).fetchall()
     except sqlite3.OperationalError as e:
         print("WARN: búsqueda FTS:", e, q)
         return []
     finally:
         db.close()
+
+
+def search(terms, models=None):
+    """Si se sabe el equipo, primero busca en los manuales de ese equipo (título), luego en su texto,
+    y solo si no sale nada, en todos."""
+    tq = _fts_query(terms)
+    if not tq:
+        return []
+    rows, seen = [], set()
+    if models:
+        mq = " OR ".join('"' + m + '"' for m in models)
+        for q in (f"title : ({mq}) AND ({tq})", f"({mq}) AND ({tq})"):
+            for r in _run_fts(q):
+                if (r[1], r[2], r[3][:50]) not in seen:
+                    seen.add((r[1], r[2], r[3][:50]))
+                    rows.append(r)
+            if len(rows) >= MAX_FRAGMENTS:
+                break
+    if len(rows) < 3:
+        rows += [r for r in _run_fts(tq) if (r[1], r[2], r[3][:50]) not in seen]
     out, per_doc, total = [], {}, 0
     for title, path, page, body, _score in rows:
         if per_doc.get(path, 0) >= MAX_PER_DOC:
@@ -231,16 +352,23 @@ def _history_text(history):
 
 
 def _search_terms(question, history):
+    """Devuelve (términos, equipos). Palabras clave propias + las que proponga Gemini (si responde)."""
+    prev = " ".join(str(h.get("text", "")) for h in (history or [])[-4:] if h.get("role") == "user")
+    models = _detect_models(question) or _detect_models(prev)  # "¿y los discos?" sigue con el mismo equipo
+    local = _action_terms(question)
     prompt = (
         "Eres el buscador de una biblioteca de manuales técnicos de servicio de ecógrafos "
         "(Philips, GE, Siemens, Aloka, Alpinion...). Casi todos están en inglés, algunos en español.\n"
-        "Devuelve JSON {\"terminos\": [...]} con 4 a 10 términos de búsqueda para encontrar la respuesta: "
-        "modelo de equipo, códigos de error, nombres de piezas y procedimientos, en inglés y, si ayuda, en español. "
-        "Términos cortos (1-3 palabras).\n\n"
+        "Devuelve JSON {\"equipo\": \"modelo del equipo o vacío\", \"terminos\": [...]} con 4 a 8 palabras clave "
+        "de la ACCIÓN o tema (no frases enteras): procedimiento, pieza, código de error... en inglés como "
+        "las escribiría un manual de servicio (p. ej. software installation, reload, discs, sequence, backup, "
+        "calibration). No pongas el modelo en terminos. Términos de 1-3 palabras.\n\n"
         f"Conversación previa:\n{_history_text(history) or '(ninguna)'}\n\nPregunta: {question}")
     try:
         data = json.loads(_gemini(prompt, want_json=True, temperature=0))
         terms = [str(t) for t in data.get("terminos", []) if str(t).strip()]
+        if not models and data.get("equipo"):
+            models = _detect_models(str(data["equipo"]))
     except AssistantError as e:
         if "clave" in str(e).lower():
             raise
@@ -248,7 +376,10 @@ def _search_terms(question, history):
         terms = []
     except Exception:
         terms = []
-    return terms + [question]
+    terms = list(dict.fromkeys(local + terms))
+    if not terms:  # ni diccionario ni Gemini: palabras sueltas de la pregunta (sin el modelo)
+        terms = [w for w in _WORD.findall(_norm(question)) if w not in _STOP and w not in models and len(w) > 2]
+    return terms, models
 
 
 SYSTEM = (
@@ -266,7 +397,9 @@ def ask(question, history=None):
     if not question:
         raise AssistantError("Escribe una pregunta.")
     _refresh_index()
-    frags = search(_search_terms(question, history))
+    terms, models = _search_terms(question, history)
+    print(f"Asistente: equipo={models} términos={terms[:12]}")
+    frags = search(terms, models)
     if frags:
         ctx = "\n\n".join(f"[{i}] {f['title']} — pág. {f['page']}\n{f['body']}" for i, f in enumerate(frags, 1))
     else:
