@@ -172,6 +172,62 @@ ACTIONS = [
     (("version",), ["version", "software version"]),
 ]
 
+# Glosario palabra a palabra (raíz en español sin tildes -> términos en inglés de manual de servicio).
+# Complementa a ACTIONS para que la búsqueda funcione aunque Gemini no responda.
+GLOSSARY = {
+    "temperatur": ["temperature", "thermal", "overtemperature"], "calor": ["temperature", "thermal", "overheat"],
+    "calent": ["overheat", "temperature"], "sobrecalent": ["overheat", "overtemperature"], "termic": ["thermal"],
+    "ventila": ["fan", "airflow", "cooling"], "refriger": ["cooling", "airflow", "fan"], "aire": ["airflow", "air filter"],
+    "filtro": ["filter", "air filter"], "polvo": ["dust", "air filter"], "voltaj": ["voltage"], "tension": ["voltage"],
+    "corriente": ["current", "ac power"], "fusible": ["fuse"], "enchufe": ["power cord", "outlet"],
+    "cable": ["cable", "cabling"], "conector": ["connector"], "placa": ["board", "pcb"], "tarjeta": ["board", "card"],
+    "modulo": ["module"], "ebox": ["e-box"], "caja": ["e-box", "enclosure"], "carro": ["cart"], "rueda": ["caster", "wheel"],
+    "freno": ["brake", "caster lock"], "teclado": ["keyboard", "control panel"], "panel": ["control panel"],
+    "boton": ["button", "key"], "tecla": ["key", "button"], "trackball": ["trackball"], "raton": ["trackball", "mouse"],
+    "altavoz": ["speaker", "audio"], "sonido": ["audio", "sound"], "ruido": ["noise", "acoustic noise"],
+    "imagen": ["image", "imaging", "image quality"], "artefact": ["artifact", "artifacts"], "ruidos": ["noise"],
+    "rayas": ["lines", "artifacts", "streaks"], "lineas": ["lines", "artifacts"], "negra": ["black screen", "no image"],
+    "congel": ["freeze", "frozen", "hang"], "colg": ["hang", "freeze", "lockup"], "bloque": ["lockup", "hang", "locked"],
+    "reinici": ["reboot", "restart"], "apag": ["shutdown", "power off"], "lento": ["slow", "performance"],
+    "doppler": ["doppler"], "color": ["color", "color flow"], "modo": ["mode"], "ganancia": ["gain"],
+    "profundidad": ["depth"], "medida": ["measurement"], "medicion": ["measurement"], "informe": ["report"],
+    "paciente": ["patient"], "estudio": ["exam", "study"], "exportar": ["export"], "importar": ["import"],
+    "almacen": ["storage", "store"], "archivo": ["file", "archive"], "borrar": ["delete", "erase"],
+    "disco": ["disc", "disk"], "memoria": ["memory", "usb"], "pendrive": ["usb"], "grabar": ["burn", "record"],
+    "imprim": ["print", "printer"], "papel": ["paper", "printer"], "red": ["network"], "wifi": ["wireless", "wifi"],
+    "inalambr": ["wireless"], "conexion": ["connection", "network"], "servidor": ["server", "pacs"],
+    "worklist": ["worklist", "modality worklist"], "pacs": ["pacs", "dicom"], "remot": ["remote services", "remote"],
+    "monitoriz": ["monitoring", "system monitor"], "estado": ["status"], "sensor": ["sensor"],
+    "alarma": ["alarm", "warning"], "aviso": ["warning", "message"], "mensaje": ["message", "error message"],
+    "pitido": ["beep"], "luz": ["led", "indicator"], "led": ["led", "indicator"], "parpade": ["blinking", "flashing"],
+    "diagnost": ["diagnostics", "diagnostic test"], "comprob": ["check", "verify", "test"], "verific": ["verify", "check"],
+    "ver ": ["view", "display"], "mirar": ["view", "check", "display"], "consultar": ["view", "check"],
+    "ajust": ["adjust", "adjustment", "setup"], "configur": ["configuration", "setup", "settings"],
+    "preset": ["presets"], "fecha": ["date", "time"], "hora": ["time", "date"], "idioma": ["language"],
+    "usuario": ["user", "login"], "servicio": ["service", "service mode"], "acceso": ["access", "login"],
+    "sonda": ["transducer", "probe"], "transduct": ["transducer"], "cristal": ["crystal", "element"],
+    "elemento": ["element", "dead elements"], "lente": ["lens"], "conector de sonda": ["transducer connector"],
+    "bateri": ["battery"], "carga": ["charge", "charging"], "cargador": ["charger"], "fuente": ["power supply"],
+    "ups": ["ups"], "monitor": ["monitor", "display"], "pantalla": ["display", "monitor", "screen"],
+    "tactil": ["touch screen"], "brillo": ["brightness"], "contraste": ["contrast"], "disco duro": ["hard drive"],
+    "sistema operativo": ["operating system", "windows"], "windows": ["windows"], "bios": ["bios"],
+    "version": ["version", "software version"], "licencia": ["license", "option"], "opcion": ["option", "options"],
+    "actualiz": ["upgrade", "update"], "instal": ["installation", "install"], "recarg": ["reload", "reinstall"],
+    "copia": ["backup", "copy"], "restaur": ["restore"], "calibr": ["calibration"], "limpi": ["cleaning", "clean"],
+    "desinfect": ["disinfection", "disinfectant"], "mantenimiento": ["maintenance", "preventive maintenance"],
+    "revision": ["inspection", "maintenance check"], "seguridad": ["safety"], "fuga": ["leakage current"],
+    "tierra": ["ground", "earth", "protective earth"], "aislamiento": ["insulation"], "pieza": ["part", "fru"],
+    "repuesto": ["replacement part", "fru"], "referencia": ["part number", "12nc"], "numero de serie": ["serial number"],
+    "desmont": ["removal", "disassembly"], "montar": ["installation", "assembly"], "sustitu": ["replacement", "replace"],
+    "cambiar": ["replace", "replacement"], "tornillo": ["screw"], "tapa": ["cover"], "cubierta": ["cover"],
+    "error": ["error", "error code"], "fallo": ["failure", "fault"], "averia": ["failure", "fault"],
+    "codigo": ["code", "error code"], "log": ["log", "log files"], "registro": ["log", "event log"],
+    "arranc": ["boot", "startup"], "encend": ["power on", "boot"], "orden": ["order", "sequence"],
+    "paso": ["step", "procedure"], "procedimiento": ["procedure"], "esquema": ["schematic", "diagram"],
+    "diagrama": ["diagram", "block diagram"], "compatib": ["compatibility"], "especificacion": ["specifications"],
+    "peso": ["weight"], "dimension": ["dimensions"],
+}
+
 _vocab = {"etag": None, "models": set()}
 
 
@@ -221,7 +277,12 @@ def _action_terms(text):
     for keys, terms in ACTIONS:
         if any(k in t for k in keys):
             out.extend(terms)
-    return out
+    words = re.findall(r"[a-z0-9]+", t)
+    for key, terms in GLOSSARY.items():
+        k = key.strip()
+        if (" " in k and (" " + k) in t) or any(w.startswith(k) for w in words):
+            out.extend(terms)
+    return list(dict.fromkeys(out))
 
 
 def _run_fts(q, limit=80):
@@ -405,7 +466,8 @@ def _search_terms(question, history):
         terms = []
     terms = list(dict.fromkeys(local + terms))
     if not terms:  # ni diccionario ni Gemini: palabras sueltas de la pregunta (sin el modelo)
-        terms = [w for w in _WORD.findall(_norm(question)) if w not in _STOP and w not in models and len(w) > 2]
+        skip = set(models) | set(ALIASES)
+        terms = [w for w in _WORD.findall(_norm(question)) if w not in _STOP and w not in skip and len(w) > 2]
     return terms, models
 
 
