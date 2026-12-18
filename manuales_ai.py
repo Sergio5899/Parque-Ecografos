@@ -175,7 +175,7 @@ ACTIONS = [
 # Glosario palabra a palabra (raíz en español sin tildes -> términos en inglés de manual de servicio).
 # Complementa a ACTIONS para que la búsqueda funcione aunque Gemini no responda.
 GLOSSARY = {
-    "temperatur": ["temperature", "thermal", "overtemperature"], "calor": ["temperature", "thermal", "overheat"],
+    "temperatur": ["temperature", "temperatures", "overtemperature"], "calor": ["temperature", "thermal", "overheat"],
     "calent": ["overheat", "temperature"], "sobrecalent": ["overheat", "overtemperature"], "termic": ["thermal"],
     "ventila": ["fan", "airflow", "cooling"], "refriger": ["cooling", "airflow", "fan"], "aire": ["airflow", "air filter"],
     "filtro": ["filter", "air filter"], "polvo": ["dust", "air filter"], "voltaj": ["voltage"], "tension": ["voltage"],
@@ -200,8 +200,7 @@ GLOSSARY = {
     "monitoriz": ["monitoring", "system monitor"], "estado": ["status"], "sensor": ["sensor"],
     "alarma": ["alarm", "warning"], "aviso": ["warning", "message"], "mensaje": ["message", "error message"],
     "pitido": ["beep"], "luz": ["led", "indicator"], "led": ["led", "indicator"], "parpade": ["blinking", "flashing"],
-    "diagnost": ["diagnostics", "diagnostic test"], "comprob": ["check", "verify", "test"], "verific": ["verify", "check"],
-    "ver ": ["view", "display"], "mirar": ["view", "check", "display"], "consultar": ["view", "check"],
+    "diagnost": ["diagnostics", "diagnostic test"], "verific": ["verification"],
     "ajust": ["adjust", "adjustment", "setup"], "configur": ["configuration", "setup", "settings"],
     "preset": ["presets"], "fecha": ["date", "time"], "hora": ["time", "date"], "idioma": ["language"],
     "usuario": ["user", "login"], "servicio": ["service", "service mode"], "acceso": ["access", "login"],
