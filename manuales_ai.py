@@ -28,6 +28,9 @@ GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:ge
 GEMINI_MODELS = [m for m in [os.environ.get("GEMINI_MODEL")] if m] or [
     "gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"]
 
+# Si el principal está saturado se prueban estos (los que no existan dan 404 y se saltan).
+GEMINI_BACKUP_MODELS = ["gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite"]
+
 MAX_FRAGMENTS = 10
 MAX_PER_DOC = 3
 MAX_CONTEXT_CHARS = 26000
@@ -156,11 +159,21 @@ def _gemini(prompt, system=None, want_json=False, temperature=0.2):
         body["systemInstruction"] = {"parts": [{"text": system}]}
     if want_json:
         body["generationConfig"]["responseMimeType"] = "application/json"
-    models = [_model_ok["name"]] if _model_ok["name"] else GEMINI_MODELS
-    last = None
+    models = ([_model_ok["name"]] if _model_ok["name"] else []) + \
+        [m for m in GEMINI_MODELS + GEMINI_BACKUP_MODELS if m != _model_ok["name"]]
+    last, busy = None, False
     for model in models:
-        res = requests.post(GEMINI_URL.format(model=model), json=body, timeout=90,
-                            headers={"x-goog-api-key": key, "Content-Type": "application/json"})
+        res = None
+        for attempt in range(2):  # 503/500 = modelo saturado: un reintento y, si no, el siguiente modelo
+            res = requests.post(GEMINI_URL.format(model=model), json=body, timeout=90,
+                                headers={"x-goog-api-key": key, "Content-Type": "application/json"})
+            if res.status_code not in (500, 503):
+                break
+            print(f"WARN: Gemini {model} saturado ({res.status_code}), intento {attempt + 1}")
+            time.sleep(2)
+        if res.status_code in (500, 503):
+            busy = True
+            continue
         if res.status_code == 404:
             last = res
             continue
@@ -171,12 +184,16 @@ def _gemini(prompt, system=None, want_json=False, temperature=0.2):
             raise AssistantError("La clave de Gemini (GEMINI_API_KEY) no es válida.")
         if res.status_code >= 400:
             raise AssistantError(f"Gemini ha dado un error ({res.status_code}). Prueba otra vez en un rato.")
-        _model_ok["name"] = model
+        if model not in GEMINI_BACKUP_MODELS:
+            _model_ok["name"] = model
         data = res.json()
         try:
             return "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
         except (KeyError, IndexError):
             raise AssistantError("Gemini no ha devuelto respuesta (puede que la pregunta se haya bloqueado).")
+    if busy:
+        raise AssistantError("Los servidores gratuitos de Gemini están saturados ahora mismo. "
+                             "Prueba otra vez en unos minutos.")
     if not _model_ok.get("discovered"):
         _model_ok["discovered"] = True
         found = _discover_model(key)
@@ -224,8 +241,11 @@ def _search_terms(question, history):
     try:
         data = json.loads(_gemini(prompt, want_json=True, temperature=0))
         terms = [str(t) for t in data.get("terminos", []) if str(t).strip()]
-    except AssistantError:
-        raise
+    except AssistantError as e:
+        if "clave" in str(e).lower():
+            raise
+        print("WARN: términos de búsqueda sin Gemini:", e)
+        terms = []
     except Exception:
         terms = []
     return terms + [question]
