@@ -4,3 +4,4 @@ __pycache__/
 .env.local
 *.xlsx
 server.log
+manuales_index.db*

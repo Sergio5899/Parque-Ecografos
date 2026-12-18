@@ -87,6 +87,21 @@ def _handle_store_errors(fn, *args, **kwargs):
         return None, _error("Error accediendo a OneDrive: " + str(e), 502)
 
 
+@app.route("/api/asistente", methods=["POST"])
+def api_asistente():
+    import manuales_ai
+    body = request.get_json(silent=True) or {}
+    try:
+        return jsonify(manuales_ai.ask(body.get("pregunta"), body.get("historial")))
+    except manuales_ai.AssistantError as e:
+        return _error(str(e), 503)
+    except (graph_auth.TokenExpired if graph_auth else ()):
+        return _error("La conexión con OneDrive ha caducado. Hay que renovarla con bootstrap_auth.py.", 503)
+    except Exception as e:
+        print("ERROR asistente:", repr(e))
+        return _error("Error en el asistente: " + str(e), 500)
+
+
 @app.route("/api/equipos", methods=["GET"])
 def api_list():
     data, err = _handle_store_errors(store.list_equipos)

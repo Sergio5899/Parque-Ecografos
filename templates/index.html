@@ -178,6 +178,27 @@
   .lightbox .icon-btn{ position:absolute; top:16px; right:16px; background:var(--surface); }
 
   .badge.on-trow{ margin-left:8px; }
+  /* ---------- Asistente ---------- */
+  .brand .ai-btn{ margin-left:auto; display:flex; align-items:center; gap:6px; padding:7px 11px; border-radius:10px; border:1px solid var(--border); background:var(--surface); color:var(--accent); font:600 12.5px "IBM Plex Sans",sans-serif; cursor:pointer; flex:none; }
+  .ai-btn svg{ width:16px; height:16px; }
+  #chatSheet .sheet-body{ display:flex; flex-direction:column; gap:10px; padding-bottom:16px; }
+  .chat-empty{ color:var(--ink-soft); font-size:13.5px; line-height:1.5; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:14px; }
+  .chat-empty b{ color:var(--ink); }
+  .chat-ex{ display:block; width:100%; text-align:left; margin-top:8px; padding:9px 11px; border-radius:10px; border:1px solid var(--border); background:var(--surface-2); color:var(--ink); font:13px "IBM Plex Sans",sans-serif; cursor:pointer; }
+  .msg{ max-width:92%; padding:10px 13px; border-radius:14px; font-size:14px; line-height:1.5; white-space:pre-wrap; word-wrap:break-word; }
+  .msg.user{ align-self:flex-end; background:var(--accent); color:var(--accent-ink); border-bottom-right-radius:4px; }
+  .msg.bot{ align-self:flex-start; background:var(--surface); border:1px solid var(--border); border-bottom-left-radius:4px; }
+  .msg.bot.err{ border-color:var(--bad); color:var(--bad); background:var(--bad-soft); }
+  .msg .cite{ font-family:"IBM Plex Mono"; font-size:11px; color:var(--accent); font-weight:600; }
+  .msg .sources{ margin-top:9px; padding-top:8px; border-top:1px dashed var(--border); font-size:11.5px; color:var(--ink-soft); white-space:normal; }
+  .msg .sources div{ margin-top:3px; }
+  .msg.typing{ color:var(--ink-faint); font-style:italic; }
+  .chat-input{ position:sticky; bottom:0; display:flex; gap:8px; padding:10px 16px 14px; background:var(--bg); border-top:1px solid var(--border); max-width:640px; margin:0 auto; width:100%; }
+  .chat-input textarea{ flex:1; resize:none; min-height:42px; max-height:120px; padding:10px 12px; border-radius:12px; border:1px solid var(--border); background:var(--surface); font:14.5px "IBM Plex Sans",sans-serif; color:var(--ink); }
+  .chat-input textarea:focus{ outline:2px solid var(--accent); outline-offset:-1px; }
+  .chat-input button{ flex:none; width:44px; border-radius:12px; border:none; background:var(--accent); color:var(--accent-ink); display:flex; align-items:center; justify-content:center; cursor:pointer; }
+  .chat-input button:disabled{ opacity:.5; }
+  .chat-input button svg{ width:18px; height:18px; }
 </style>
 </head>
 <body>
@@ -192,6 +213,10 @@
         <p id="subtitle">Cargando…</p>
         <p class="path">ECOS DATOS.xlsx</p>
       </div>
+      <button class="ai-btn" id="openChat" aria-label="Asistente de manuales">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+        Asistente
+      </button>
     </div>
     <div class="search-row">
       <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
@@ -214,6 +239,18 @@
 
   <div class="sheet" id="detailSheet"></div>
   <div class="sheet" id="formSheet"></div>
+  <div class="sheet" id="chatSheet">
+    <div class="sheet-header">
+      <button class="icon-btn" id="chatBack" aria-label="Volver"></button>
+      <div class="sheet-title"><h2>Asistente de manuales</h2><p id="chatInfo">Manuales de US · Gemini</p></div>
+      <button class="icon-btn" id="chatClear" aria-label="Nueva conversación"></button>
+    </div>
+    <div class="sheet-body" id="chatBody"></div>
+    <form class="chat-input" id="chatForm">
+      <textarea id="chatText" rows="1" placeholder="Pregunta sobre un equipo, error, procedimiento…"></textarea>
+      <button type="submit" id="chatSend" aria-label="Enviar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg></button>
+    </form>
+  </div>
 
   <div class="modal-backdrop" id="confirmModal">
     <div class="modal">
@@ -667,7 +704,59 @@
   }
 
   function openSheet(sheet){ sheet.classList.add("open"); document.body.style.overflow = "hidden"; }
-  function closeSheet(sheet){ sheet.classList.remove("open"); if(!detailSheet.classList.contains("open") && !formSheet.classList.contains("open")) document.body.style.overflow = ""; }
+  function closeSheet(sheet){ sheet.classList.remove("open"); if(!detailSheet.classList.contains("open") && !formSheet.classList.contains("open") && !document.getElementById("chatSheet").classList.contains("open")) document.body.style.overflow = ""; }
+
+  // ---------- asistente de manuales ----------
+  (function(){
+    var sheet = document.getElementById("chatSheet"), body = document.getElementById("chatBody");
+    var form = document.getElementById("chatForm"), text = document.getElementById("chatText"), send = document.getElementById("chatSend");
+    var history = [], busy = false;
+    var EXAMPLES = ["¿Cómo se hace el backup de configuración en un Epiq 7?", "¿Qué significa un error de ACB en el HD11?", "Procedimiento para calibrar la pantalla táctil del Affiniti"];
+    document.getElementById("chatBack").innerHTML = ICONS.back;
+    document.getElementById("chatClear").innerHTML = ICONS.refresh;
+
+    function renderEmpty(){
+      body.innerHTML = '<div class="chat-empty"><b>Pregunta lo que necesites</b> y buscaré la respuesta en los manuales de ecógrafos (carpeta US), indicando manual y página.<br>Los manuales escaneados sin texto no se pueden consultar.' +
+        EXAMPLES.map(function(e){ return '<button type="button" class="chat-ex">'+esc(e)+'</button>'; }).join("") + '</div>';
+      Array.prototype.forEach.call(body.querySelectorAll(".chat-ex"), function(b){ b.onclick = function(){ text.value = b.textContent; submit(); }; });
+    }
+    function scroll(){ body.scrollTop = body.scrollHeight; }
+    function addMsg(cls, html){ var d = document.createElement("div"); d.className = "msg " + cls; d.innerHTML = html; body.appendChild(d); scroll(); return d; }
+    function fmtAnswer(t){
+      return esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, '<span class="cite">[$1]</span>');
+    }
+    function sourcesHtml(answer, sources){
+      if(!sources || !sources.length) return "";
+      var cited = {}; (answer.match(/\[(\d+(?:\s*,\s*\d+)*)\]/g) || []).forEach(function(m){ m.replace(/\d+/g, function(n){ cited[n] = 1; }); });
+      var list = sources.filter(function(s){ return cited[s.n]; });
+      if(!list.length) return "";
+      return '<div class="sources"><b>Fuentes</b>' + list.map(function(s){
+        return '<div><span class="cite">['+s.n+']</span> '+esc(s.title)+' · pág. '+s.page+'</div>'; }).join("") + '</div>';
+    }
+    function submit(){
+      var q = text.value.trim();
+      if(!q || busy) return;
+      if(!history.length) body.innerHTML = "";
+      busy = true; send.disabled = true; text.value = ""; text.style.height = "";
+      addMsg("user", esc(q));
+      var wait = addMsg("bot typing", "Buscando en los manuales…");
+      api("POST", "/api/asistente", {pregunta: q, historial: history}).then(function(r){
+        wait.remove();
+        addMsg("bot", fmtAnswer(r.answer) + sourcesHtml(r.answer, r.sources));
+        history.push({role:"user", text:q}, {role:"bot", text:r.answer});
+        if(r.index && r.index.docs) document.getElementById("chatInfo").textContent = r.index.docs + " manuales de US · índice del " + r.index.built_at;
+      }).catch(function(err){
+        wait.remove();
+        addMsg("bot err", esc(err.message));
+      }).then(function(){ busy = false; send.disabled = false; });
+    }
+    form.onsubmit = function(e){ e.preventDefault(); submit(); };
+    text.addEventListener("keydown", function(e){ if(e.key === "Enter" && !e.shiftKey && window.innerWidth > 680){ e.preventDefault(); submit(); } });
+    text.addEventListener("input", function(){ text.style.height = ""; text.style.height = Math.min(text.scrollHeight, 120) + "px"; });
+    document.getElementById("openChat").onclick = function(){ if(!history.length) renderEmpty(); openSheet(sheet); setTimeout(function(){ text.focus(); }, 250); };
+    document.getElementById("chatBack").onclick = function(){ closeSheet(sheet); };
+    document.getElementById("chatClear").onclick = function(){ history = []; renderEmpty(); };
+  })();
 
   // ---------- form ----------
   var COMPONENTE_LABELS = ["Power Regulator","ACB"];

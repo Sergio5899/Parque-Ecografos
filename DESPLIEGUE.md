@@ -102,3 +102,24 @@ Para probar sin que se envíe ningún email de verdad ni se marque nada como
 "ya avisado", puedes visitar en el navegador (con sesión iniciada no hace
 falta, este endpoint usa su propio token):
 `https://parque-ecografos.onrender.com/api/alertas/check?token=TU_TOKEN&dry_run=1`
+
+## Asistente de manuales (chat de IA)
+
+Botón **Asistente** en la cabecera: preguntas en español y responde con los
+manuales de la carpeta `Manuales Técnicos\US`, citando manual y página.
+Usa Gemini de Google (plan gratuito; Google puede usar las consultas para
+mejorar su producto, así que no metas datos de pacientes).
+
+1. **Clave de Gemini (una vez):** en https://aistudio.google.com → *Get API key*
+   → *Create API key*. En Render → Parque-Ecografos → Environment añade
+   `GEMINI_API_KEY` con esa clave. Opcional: `GEMINI_MODEL` para fijar modelo.
+2. **Índice de manuales (en el PC):**
+   ```
+   python -m pip install pymupdf
+   python indexar_manuales.py
+   ```
+   Lee los PDF (solo los nuevos o cambiados en siguientes ejecuciones) y deja
+   `manuales_index.db.gz` en `OneDrive - Comercial Centro Médico\_app_data`.
+   OneDrive lo sube y la app lo descarga sola (lo comprueba cada 10 min).
+   Para otras carpetas: `python indexar_manuales.py "ruta1" "ruta2"`.
+   Los PDF escaneados (sin texto) no se pueden consultar.
