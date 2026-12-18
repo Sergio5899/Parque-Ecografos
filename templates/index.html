@@ -192,6 +192,10 @@
   .msg .cite{ font-family:"IBM Plex Mono"; font-size:11px; color:var(--accent); font-weight:600; }
   .msg .sources{ margin-top:9px; padding-top:8px; border-top:1px dashed var(--border); font-size:11.5px; color:var(--ink-soft); white-space:normal; }
   .msg .sources div{ margin-top:3px; }
+  .msg.bot{ white-space:normal; }
+  .msg.bot p{ margin:0 0 6px; }
+  .msg.bot ol, .msg.bot ul{ margin:2px 0 6px; padding-left:20px; }
+  .msg.bot li{ margin:2px 0; }
   .msg.typing{ color:var(--ink-faint); font-style:italic; }
   .chat-input{ position:sticky; bottom:0; display:flex; gap:8px; padding:10px 16px 14px; background:var(--bg); border-top:1px solid var(--border); max-width:640px; margin:0 auto; width:100%; }
   .chat-input textarea{ flex:1; resize:none; min-height:42px; max-height:120px; padding:10px 12px; border-radius:12px; border:1px solid var(--border); background:var(--surface); font:14.5px "IBM Plex Sans",sans-serif; color:var(--ink); }
@@ -725,8 +729,33 @@
     }
     function scroll(){ body.scrollTop = body.scrollHeight; }
     function addMsg(cls, html){ var d = document.createElement("div"); d.className = "msg " + cls; d.innerHTML = html; body.appendChild(d); scroll(); return d; }
+    function fmtInline(t){
+      return esc(t)
+        .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+        .replace(/(^|[^*])\*(?!\s)([^*]+?)\*(?!\*)/g, "$1<i>$2</i>")
+        .replace(/`([^`]+)`/g, '<span class="mono">$1</span>')
+        .replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, '<span class="cite">[$1]</span>');
+    }
+    // Pinta el Markdown sencillo que devuelve Gemini (listas, títulos, negritas) en vez de mostrar * y #.
     function fmtAnswer(t){
-      return esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, '<span class="cite">[$1]</span>');
+      var html = "", list = null;
+      function close(){ if(list){ html += "</" + list + ">"; list = null; } }
+      (t || "").split(/\r?\n/).forEach(function(raw){
+        var line = raw.trim(), m;
+        if(!line){ close(); return; }
+        if((m = line.match(/^#{1,6}\s+(.*)$/))){ close(); html += "<p><b>" + fmtInline(m[1].replace(/\*\*/g, "")) + "</b></p>"; return; }
+        if((m = line.match(/^(\d+)[.)]\s+(.*)$/))){
+          if(list !== "ol"){ close(); html += '<ol start="' + m[1] + '">'; list = "ol"; }
+          html += "<li>" + fmtInline(m[2]) + "</li>"; return;
+        }
+        if((m = line.match(/^[*\-•·]\s+(.*)$/))){
+          if(list !== "ul"){ close(); html += "<ul>"; list = "ul"; }
+          html += "<li>" + fmtInline(m[1]) + "</li>"; return;
+        }
+        close(); html += "<p>" + fmtInline(line) + "</p>";
+      });
+      close();
+      return html;
     }
     function sourcesHtml(answer, sources){
       if(!sources || !sources.length) return "";
