@@ -169,6 +169,9 @@ def main(folders):
     db.execute("VACUUM")
     db.close()
 
+    if not stats["nuevos"] and not gone and not stats["errores"] and os.path.exists(OUTPUT_GZ):
+        print(f"\nSin manuales nuevos: el índice de OneDrive ya está al día. ({ok_docs} manuales, {int(time.time() - t0)} s)")
+        return
     os.makedirs(ONEDRIVE_APP_DATA, exist_ok=True)
     tmp = OUTPUT_GZ + ".tmp"
     with open(LOCAL_DB, "rb") as src, gzip.open(tmp, "wb", compresslevel=6) as dst:
@@ -185,4 +188,9 @@ def main(folders):
 
 
 if __name__ == "__main__":
+    if sys.stdout is None:  # lanzado con pythonw (tarea programada, sin ventana): salida a un log
+        os.makedirs(os.path.dirname(LOCAL_DB), exist_ok=True)
+        sys.stdout = sys.stderr = open(os.path.join(os.path.dirname(LOCAL_DB), "indexar.log"),
+                                       "w", encoding="utf-8", buffering=1)
+        print("Inicio:", time.strftime("%Y-%m-%d %H:%M"))
     main(sys.argv[1:] or DEFAULT_FOLDERS)

@@ -123,3 +123,6 @@ mejorar su producto, así que no metas datos de pacientes).
    OneDrive lo sube y la app lo descarga sola (lo comprueba cada 10 min).
    Para otras carpetas: `python indexar_manuales.py "ruta1" "ruta2"`.
    Los PDF escaneados (sin texto) no se pueden consultar.
+3. **Automático:** tarea de Windows "Actualizar manuales Asistente Parque Ecos"
+   cada día a las 22:00 (si el PC está apagado, se ejecuta al encenderlo).
+   Registro en `C:\Users\sergi\manuales_index\indexar.log`.
