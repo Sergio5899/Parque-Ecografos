@@ -47,6 +47,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
+RENDER_SERVICES = {
+    # nombre -> id del servicio en Render (no es secreto)
+    "gastos-viajes": "srv-dav2gm17lnhs73ahqdt0",
+    "parque-ecografos": "srv-dag7gttbedkc73fp99eg",
+}
+
+
+def _save_in_render(refresh_token):
+    """Guarda el token directamente en MS_REFRESH_TOKEN de Render, sin copiar y pegar."""
+    import getpass
+    import requests
+    api_key = os.environ.get("RENDER_API_KEY") or getpass.getpass(
+        "Pega tu RENDER_API_KEY (rnd_..., no se verá al pegarla) y pulsa Enter: ").strip()
+    if not api_key:
+        print("Sin API key. Este es el token para pegarlo a mano en MS_REFRESH_TOKEN:\n")
+        print(refresh_token)
+        return
+    for name, sid in RENDER_SERVICES.items():
+        res = requests.put(f"https://api.render.com/v1/services/{sid}/env-vars/MS_REFRESH_TOKEN",
+                           headers={"Authorization": "Bearer " + api_key, "Accept": "application/json"},
+                           json={"value": refresh_token}, timeout=20)
+        if res.status_code < 300:
+            print(f"OK: token guardado en Render ({name}). La app lo usará sola al siguiente intento.")
+        else:
+            print(f"ERROR guardando en Render ({name}): {res.status_code} {res.text[:200]}")
+            print("Token para pegarlo a mano en MS_REFRESH_TOKEN:\n")
+            print(refresh_token)
+
+
 def main():
     app = msal.ConfidentialClientApplication(CLIENT_ID, authority=AUTHORITY, client_credential=CLIENT_SECRET)
     auth_url = app.get_authorization_request_url(SCOPES, redirect_uri=REDIRECT_URI)
@@ -72,10 +101,8 @@ def main():
         sys.exit(1)
 
     refresh_token = result.get("refresh_token")
-    print("\n=== LISTO ===")
-    print("Guarda este valor como variable de entorno MS_REFRESH_TOKEN en Render:\n")
-    print(refresh_token)
-    print("\n(También se ha intentado subir una copia a tu OneDrive en _app_data/refresh_token.txt)")
+    print("\n=== Token nuevo conseguido ===")
+    _save_in_render(refresh_token)
 
     try:
         import graph_auth, graph_client

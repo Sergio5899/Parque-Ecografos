@@ -80,6 +80,9 @@ def _handle_store_errors(fn, *args, **kwargs):
         return None, _error("El Excel está abierto en otro programa (ciérralo e inténtalo de nuevo).", 423)
     except (graph_auth.NotConfigured if graph_auth else Exception) as e:
         return None, _error("Configuración de Microsoft Graph incompleta: " + str(e), 500)
+    except (graph_auth.TokenExpired if graph_auth else ()):
+        return None, _error("La conexión con OneDrive ha caducado. Hay que renovarla con "
+                            "bootstrap_auth.py (ver DESPLIEGUE.md).", 503)
     except RuntimeError as e:
         return None, _error("Error accediendo a OneDrive: " + str(e), 502)
 
